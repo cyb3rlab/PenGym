@@ -483,8 +483,9 @@ class PenGymHostVector(HostVector):
             if utils.current_state.host_compromised(src_addr):
                 # Case: Source host and target host are in the same subnet
                 if (src_addr[0] == action.target[0]):
-                    traffic_allow = True
-                    break
+                    if any(self._host_permits(src_addr, service) for service in self.services):
+                        traffic_allow = True
+                        break
                 else:
                     # Case: Source host and target host are not in the same subnet
                     link = (src_addr[0], action.target[0])
@@ -492,7 +493,11 @@ class PenGymHostVector(HostVector):
                         allowed_services = firewall[link]
                         
                         for host_service_item in host_services_dict.keys():
-                            if (host_services_dict[host_service_item]) and host_service_item in allowed_services:
+                            if (
+                                host_services_dict[host_service_item]
+                                and host_service_item in allowed_services
+                                and self._host_permits(src_addr, host_service_item)
+                            ):
                                 traffic_allow = True
                                 break
 
@@ -527,14 +532,22 @@ class PenGymHostVector(HostVector):
             if utils.current_state.host_compromised(src_addr):
                 # Case: Source host and target host are in the same subnet
                 if (src_addr[0] == action.target[0]):
-                    allowed_services = list(self.services.keys())
+                    allowed_services = [
+                        service
+                        for service in self.services
+                        if self._host_permits(src_addr, service)
+                    ]
                     break
                 else:
                     # Case: Source host and target host are not in the same subnet
                     link = (src_addr[0], action.target[0])
                     
                     if link in firewall:
-                        link_allow_service = firewall[link]
+                        link_allow_service = [
+                            service
+                            for service in firewall[link]
+                            if self._host_permits(src_addr, service)
+                        ]
                         allowed_services = allowed_services + link_allow_service
 
         # Map result to dictionary
@@ -545,6 +558,10 @@ class PenGymHostVector(HostVector):
                 filtered_services[service] = np.float32(False)
 
         return filtered_services
+
+    def _host_permits(self, src_addr, service):
+        """Return whether the target host firewall allows this service from src_addr."""
+        return utils.scenario.hosts[self.address].traffic_permitted(src_addr, service)
 
     ###################################################################################
     def parse_exploit_result(self, result):
